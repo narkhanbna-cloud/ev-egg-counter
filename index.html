@@ -87,7 +87,7 @@ footer{font-size:12.5px;color:var(--muted)}
     </div>
     <div class="side">
       <div class="card"><div class="big" id="vcount">—</div><div style="color:var(--muted)">давхардалгүй өндөг</div>
-        <div class="kv"><span>Хугацаа</span><span id="vt">—</span><span>Тухайн фрейм</span><span id="vvis">—</span><span class="hidden">Бүх ID</span><span class="hidden" id="vall">—</span><span class="hidden">Бүртгэл алдаа</span><span class="hidden" id="vfail">—</span><span class="hidden">Харьцуулалт</span><span class="hidden" id="vref">—</span></div></div>
+        <div class="kv"><span>Хугацаа</span><span id="vt">—</span><span>Тухайн фрейм</span><span id="vvis">—</span><span>Халдварлах чадвар</span><span id="vgrade">—</span><span class="hidden">Бүх ID</span><span class="hidden" id="vall">—</span><span class="hidden">Бүртгэл алдаа</span><span class="hidden" id="vfail">—</span><span class="hidden">Харьцуулалт</span><span class="hidden" id="vref">—</span></div></div>
       <div class="card">
         <label class="hidden">Итгэлийн босго <b id="vconfv">0.60</b><input type="range" id="vconf" min="0.25" max="0.95" step="0.01" value="0.60"></label>
         <label class="hidden">Томруулалт (харах талбай) <b id="vupv">1.0×</b><input type="range" id="vup" min="1" max="3" step="0.5" value="1"></label>
@@ -288,6 +288,8 @@ function roiMask(cv, gray, k) {
 }
 let vFileReady = false, stopFlag = false, vRows = [], vSummary = null;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Халдварлах чадвар: 1–5 +, 6–20 ++, 21–50 +++, 51–100 ++++, 101 ба түүнээс олон +++++
+const grade = n => n <= 0 ? '—' : n <= 5 ? '+' : n <= 20 ? '++' : n <= 50 ? '+++' : n <= 100 ? '++++' : '+++++';
 async function contentBoxLive(v, n = 10) { // live stream: sample frames ~0.1 s apart
   const w = v.videoWidth, h = v.videoHeight, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); const mx = new Uint8Array(w * h);
   for (let k = 0; k < n; k++) { x.drawImage(v, 0, 0); const d = x.getImageData(0, 0, w, h).data; for (let i = 0; i < w * h; i++) { const g = (d[4 * i] * 299 + d[4 * i + 1] * 587 + d[4 * i + 2] * 114) / 1000; if (g > mx[i]) mx[i] = g; } await sleep(100); }
@@ -302,7 +304,7 @@ async function runVideo(mode = 'file') {
   const live = mode === 'camera'; $('vbarWrap').classList.toggle('hidden', live); $('vmode').textContent = live ? '● ШУУД' : '';
   const conf = +$('vconf').value, step = Math.max(0.02, +$('vint').value), minHits = Math.max(1, +$('vhits').value), fast = $('vfast').checked;
   const manual = $('vmanual').value === '' ? null : +$('vmanual').value;
-  $('vstart').disabled = true; $('vstop').disabled = false; $('vcsv').disabled = true; alertMsg('Видео шинжилж байна…');
+  $('vstart').disabled = true; $('vstop').disabled = false; $('vcsv').disabled = true; $('vgrade').textContent = '—'; alertMsg('Видео шинжилж байна…');
   const box = live ? await contentBoxLive(v) : await contentBox(v), [x0, y0, x1, y1] = box; alertMsg('Өндгийн хэмжээг тодорхойлж байна…');
   const up = await autoScale(v, box, live), W = Math.round((x1 - x0) * up), H = Math.round((y1 - y0) * up); alertMsg('Видео шинжилж байна…');
   const work = document.createElement('canvas'); work.width = W; work.height = H; const wx = work.getContext('2d', { willReadFrequently: true });
@@ -344,13 +346,14 @@ async function runVideo(mode = 'file') {
     // draw
     vx.drawImage(work, 0, 0); vx.lineWidth = 2; vx.font = '14px IBM Plex Mono, monospace';
     shown.forEach(s => { vx.strokeStyle = '#ff2d95'; vx.strokeRect(s.b[0], s.b[1], s.b[2] - s.b[0], s.b[3] - s.b[1]); });
-    $('vcount').textContent = uniq; $('vt').textContent = live ? `${t.toFixed(1)} с (шууд)` : `${t.toFixed(1)} / ${v.duration.toFixed(1)} с`; $('vvis').textContent = boxes.length; $('vall').textContent = tracks.length; $('vfail').textContent = `${fails} / ${k + 1}`;
+    $('vcount').textContent = uniq; $('vgrade').textContent = grade(uniq); $('vt').textContent = live ? `${t.toFixed(1)} с (шууд)` : `${t.toFixed(1)} / ${v.duration.toFixed(1)} с`; $('vvis').textContent = boxes.length; $('vall').textContent = tracks.length; $('vfail').textContent = `${fails} / ${k + 1}`;
     if (!live) $('vbar').style.width = (100 * (k + 1) / total).toFixed(1) + '%';
     await new Promise(r => setTimeout(r, 0));
   }
   reg.dispose(); running = false; if (live) stopCamera();
   const uniq = tracks.filter(tr => tr.hits >= minHits).length;
-  vSummary = { mode, unique: uniq, all_tracks: tracks.length, registration_failures: fails, samples: vRows.length, uncertain_observations: unc, manual, box, upscale: up, conf, interval: step, min_hits: minHits };
+  vSummary = { mode, unique: uniq, grade: grade(uniq), all_tracks: tracks.length, registration_failures: fails, samples: vRows.length, uncertain_observations: unc, manual, box, upscale: up, conf, interval: step, min_hits: minHits };
+  $('vgrade').textContent = grade(uniq);
   $('vref').textContent = manual == null ? '—' : `гараар ${manual} · зөрүү ${Math.abs(uniq - manual)}`;
   drawChart(manual); $('vstart').disabled = false; $('vstop').disabled = true; $('vcsv').disabled = false; $('vbar').style.width = '100%';
   alertMsg(stopFlag ? 'Зогсоосон' : 'Дууслаа'); window.__VIDEO_DONE = vSummary;
